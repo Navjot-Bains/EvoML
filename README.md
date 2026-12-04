@@ -1,74 +1,155 @@
-# EvoML — Autonomous ML Optimization Agent
 
-EvoML is a research-inspired project for generating, evaluating, and evolving machine-learning pipelines using execution-grounded feedback.
+# EvoML
+**Autonomous ML Optimization Agent**
 
-This repository starts with **Milestone 1: a reliable ML evaluation engine**. The initial version deliberately works without an LLM: it loads a CSV, validates the target, trains a baseline Random Forest, evaluates it on a held-out split, and records a reproducible experiment. Later milestones will add an API-backed research agent and evolutionary operators.
+EvoML is an AI-powered machine learning research project designed to automate and improve machine learning experimentation.
 
-## Current capabilities
+The project combines a locally running AI research agent, a machine learning evaluation engine, and an interactive Streamlit dashboard. Its goal is to make experimentation more systematic by allowing an agent to inspect datasets, propose model configurations, evaluate experimental results, and recommend improvements.
 
-- Streamlit dashboard with CSV upload and sample dataset.
-- Classification and regression tasks.
-- Numeric and categorical preprocessing.
-- Random Forest baseline with a reproducible train/validation split.
-- Metrics appropriate to the selected task.
-- Experiment history persisted as JSONL.
-- Unit tests for evaluation and metric behavior.
+## Project Overview
 
-## Quickstart
+EvoML is designed around a structured experimentation workflow:
 
-```bash
-python -m venv .venv
-# macOS/Linux
-source .venv/bin/activate
-# Windows PowerShell
-# .venv\Scripts\Activate.ps1
+1. **Dataset Inspection:** Analyse uploaded datasets, identify potential machine learning tasks, inspect target variables, and identify data quality concerns.
+2. **Experiment Planning:** Use a locally running Qwen model to propose machine learning configurations.
+3. **Configuration Validation:** Validate proposed configurations using predefined Pydantic schemas.
+4. **Model Evaluation:** Pass validated configurations to the evaluation engine for model training and evaluation.
+5. **Result Analysis:** Analyse experiment metrics and compare model performance.
+6. **Optimization:** Recommend specific improvements based on previous experimental results.
 
-pip install -r requirements.txt
-streamlit run dashboard/app.py
-```
+The objective is to make experiment selection evidence-driven rather than relying on arbitrary model configurations.
 
-Open the local URL printed by Streamlit. Upload a CSV, select the target column and task type, then run the baseline experiment.
+## Core Features
 
-## Run tests
+### AI Research Agent
 
-```bash
-pytest
-```
+The research agent is designed to:
 
-## Project structure
+- Inspect datasets and identify suitable prediction tasks.
+- Generate structured machine learning configurations.
+- Analyse previous experiment results.
+- Recommend specific model and hyperparameter improvements.
+- Explain the reasoning behind each proposed experiment.
+- Pass validated configurations to the evaluation engine.
+
+### Machine Learning Evaluation
+
+The evaluation engine provides the foundation for executing and comparing experiments.
+
+- Classification and regression support.
+- Scikit-learn preprocessing pipelines.
+- Model training and validation.
+- Task-appropriate evaluation metrics.
+- Reproducible experiment configurations.
+
+### Interactive Dashboard
+
+The Streamlit dashboard provides an interface for interacting with the EvoML workflow, inspecting datasets, and reviewing experiment results.
+
+## Technology Stack
+
+- **Python:** Core application and machine learning workflow.
+- **Ollama:** Local AI model runtime.
+- **Qwen3:** Research reasoning and experiment proposals.
+- **Pydantic:** Structured output and configuration validation.
+- **Scikit-learn:** Model training, preprocessing, and evaluation.
+- **Pandas and NumPy:** Dataset processing and analysis.
+- **Streamlit:** Interactive dashboard.
+- **Pytest:** Automated testing.
+
+## Project Structure
 
 ```text
 EvoML/
-├── agent/                 # Future API-backed planning and code-generation agent
-├── dashboard/             # Streamlit UI
-├── data/                  # Small demo dataset
-├── evaluation/            # Data validation, preprocessing, training, metrics
-├── experiments/           # Experiment persistence
-├── evolution/             # Future mutation, selection, crossover operators
-├── tests/                 # Automated tests
+├── agent/          # AI research agent and proposal schemas
+├── dashboard/      # Streamlit dashboard
+├── data/           # Dataset resources
+├── evaluation/     # Model training and evaluation
+├── evolution/      # Experiment optimization components
+├── experiments/    # Experiment tracking and history
+├── tests/          # Automated tests
+├── artifacts/      # Generated experiment outputs
 ├── config.yaml
 ├── requirements.txt
 └── README.md
 ```
 
-## Experiment design
+## Installation
 
-The baseline uses a single stratified split for classification and a standard random split for regression. Preprocessing and model fitting happen inside a scikit-learn `Pipeline`, so imputers and encoders are fitted only on the training partition.
+Clone the repository:
 
-The validation score is useful for iteration and model selection, but should not be treated as an unbiased final estimate after many rounds of tuning. A later milestone should add nested validation or reserve a final untouched test set.
+```bash
+git clone https://github.com/Navjot-Bains/EvoML.git
+cd EvoML
+```
 
-## Safety
+Create a virtual environment:
 
-Milestone 1 trains only built-in scikit-learn estimators; it does not execute generated code. When code execution is added in a future milestone, it should run in an isolated container with strict CPU, memory, time, network, and filesystem limits.
+**Windows PowerShell**
 
-## Roadmap
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+```
 
-- [x] M1: dataset ingestion, baseline training, evaluation, experiment history
-- [ ] M2: API-backed agent that proposes structured pipeline configurations
-- [ ] M3: evolutionary operators (draft, improve, debug, crossover)
-- [ ] M4: bounded autonomous experiment loop and best-candidate selection
-- [ ] M5: richer dashboard, comparisons, reproducibility reports and benchmarks
+Install dependencies:
 
-## Research inspiration
+```powershell
+python -m pip install -r requirements.txt
+```
 
-Inspired by research on execution-feedback-driven ML engineering agents, including the OpenRSI/OpenMLE line of work. EvoML is an independent, smaller implementation and is not the original research system.
+## Local AI Model Setup
+
+EvoML uses Ollama to run AI models locally without requiring a paid API key.
+
+Install Ollama from:
+
+https://ollama.com/download/windows
+
+Download the Qwen3 4B model:
+
+```powershell
+ollama pull qwen3:4b
+```
+
+Run the model:
+
+```powershell
+ollama run qwen3:4b
+```
+
+The model runs locally on the machine. Inference speed depends on available hardware and system memory.
+
+## Running EvoML
+
+Launch the Streamlit dashboard:
+
+```powershell
+streamlit run dashboard/app.py
+```
+
+Run the automated tests:
+
+```powershell
+python -m pytest -v
+```
+
+## Experiment Reliability
+
+EvoML uses structured configurations to keep proposed experiments within supported model options.
+
+Model evaluation is separated from AI-generated recommendations. The research agent proposes experiments, while the evaluation engine is responsible for executing them.
+
+Validation metrics help compare experiments, but repeated tuning against the same validation set can introduce selection bias. An untouched test set should be reserved for final performance assessment.
+
+## Local Execution and Privacy
+
+The Qwen model is downloaded and executed locally through Ollama. This avoids paid inference API usage and allows the research agent to operate without sending experiment prompts to an external model provider.
+
+Dataset processing and model evaluation are performed through the local Python environment.
+
+## Research Inspiration
+
+EvoML is inspired by research into AI systems that improve machine learning engineering through experimentation and execution feedback, including the OpenRSI and OpenMLE line of work.
+
+This project is an independent implementation exploring structured AI-driven experimentation, reproducibility, and iterative machine learning optimization.
