@@ -59,9 +59,16 @@ def run_baseline(
     validation_size: float = 0.2,
     random_state: int = 42,
 ) -> dict[str, Any]:
+    if task_type not in {"classification", "regression"}:
+        raise ValueError("task_type must be 'classification' or 'regression'.")
+    
     validate_dataset(df, target)
     X, y = split_features_target(df, target)
-
+    
+    if task_type == "regression":
+        if not pd.api.types.is_numeric_dtype(y):
+            raise ValueError("Regression targets must contain numeric values.")
+        
     stratify = None
     if task_type == "classification":
         counts = y.value_counts()

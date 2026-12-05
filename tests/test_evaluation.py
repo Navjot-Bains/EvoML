@@ -31,3 +31,23 @@ def test_regression_baseline():
     result = run_baseline(df, "y", "regression")
     assert "rmse" in result["metrics"]
     assert "mae" in result["metrics"]
+
+
+def test_invalid_task_type_raises():
+    with pytest.raises(ValueError, match="task_type"):
+        run_baseline(sample_df(), "label", "clustering")
+
+
+def test_regression_rejects_non_numeric_target():
+    with pytest.raises(ValueError, match="numeric"):
+        run_baseline(sample_df(), "label", "regression")
+
+
+def test_invalid_validation_size_raises():
+    with pytest.raises(ValueError, match="validation"):
+        run_baseline(
+            sample_df(),
+            "label",
+            "classification",
+            validation_size=1.5,
+        )
