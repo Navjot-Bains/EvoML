@@ -6,6 +6,7 @@ from data.loader import DatasetLoader
 from evaluation.inspector import DatasetInspector
 from agent.client import OllamaResearchClient
 from evaluation.data import validate_dataset
+from evaluation.engine import run_baseline
 
 class EvoMLWorkflow:
     """
@@ -16,8 +17,12 @@ class EvoMLWorkflow:
     def __init__(self,research_client: OllamaResearchClient | None = None,):
         self.loader = DatasetLoader()
         self.inspector = DatasetInspector()
-        self.research_client = research_client or OllamaResearchClient()
-
+        self.research_client = (
+            research_client
+            if research_client is not None
+            else OllamaResearchClient()
+        )
+        
     def prepare_dataset(
         self,
         file_path: str | Path,
@@ -111,4 +116,36 @@ class EvoMLWorkflow:
             "profile": profile,
             "dataset_summary": dataset_summary,
             "proposal": proposal,
+        }
+
+
+
+    def run_experiment(
+        self,
+        file_path: str | Path,
+        previous_experiments: list[dict[str, Any]] | None = None,
+        ) -> dict[str, Any]:
+
+        """
+        Generate an AI proposal and execute its ML configuration.
+        """
+
+        proposal_result = self.generate_proposal(
+            file_path=file_path,
+            previous_experiments=previous_experiments,
+        )
+
+        dataframe = proposal_result["dataframe"]
+        proposal = proposal_result["proposal"]
+
+        experiment_result = run_baseline(
+            df=dataframe,
+            target=proposal.assessment.target,
+            task_type=proposal.assessment.task_type,
+            configuration=proposal.configuration,
+        )
+
+        return {
+            **proposal_result,
+            "experiment": experiment_result,
         }
