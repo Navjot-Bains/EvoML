@@ -1,4 +1,5 @@
 import json
+import hashlib
 from pathlib import Path
 from typing import Any
 import pandas as pd
@@ -7,6 +8,7 @@ from evaluation.inspector import DatasetInspector
 from agent.client import OllamaResearchClient
 from evaluation.data import validate_dataset
 from evaluation.engine import run_baseline
+from experiments.tracker import ExperimentTracker
 
 class EvoMLWorkflow:
     """
@@ -14,13 +16,23 @@ class EvoMLWorkflow:
     for the EvoML research agent.
     """
 
-    def __init__(self,research_client: OllamaResearchClient | None = None,):
+    def __init__(
+        self,
+        research_client: OllamaResearchClient | None = None,
+        experiment_tracker: ExperimentTracker | None = None,
+        ):
         self.loader = DatasetLoader()
         self.inspector = DatasetInspector()
         self.research_client = (
             research_client
             if research_client is not None
             else OllamaResearchClient()
+        )
+
+        self.experiment_tracker = (
+            experiment_tracker
+            if experiment_tracker is not None
+            else ExperimentTracker()
         )
         
     def prepare_dataset(
@@ -37,6 +49,31 @@ class EvoMLWorkflow:
             "dataframe": dataframe,
             "profile": dataset_profile,
         }
+
+
+    @staticmethod
+    def _dataset_fingerprint(dataframe: pd.DataFrame) -> str:
+        """Create a stable identifier for a dataset's contents and schema."""
+
+        schema = json.dumps(
+            {
+                "columns": [str(column) for column in dataframe.columns],
+                "dtypes": [str(dtype) for dtype in dataframe.dtypes],
+            },
+            sort_keys=True,
+        )
+
+        row_hashes = pd.util.hash_pandas_object(
+            dataframe,
+            index=False,
+        ).values.tobytes()
+
+        fingerprint = hashlib.sha256(
+            schema.encode("utf-8") + row_hashes
+        ).hexdigest()
+
+        return fingerprint
+
 
     def build_dataset_summary(self,dataframe: pd.DataFrame,profile: dict[str, Any],) -> str:
         """
@@ -89,11 +126,21 @@ class EvoMLWorkflow:
             profile,
         )
 
-        proposal = self.research_client.generate_proposal(
-            dataset_summary=dataset_summary,
-            previous_experiments=previous_experiments,
-        )
-        
+        dataset_fingerprint = self._dataset_fingerprint(dataframe)
+
+        if previous_experiments is None:
+            saved_history = self.experiment_tracker.load_history(
+                limit=50,
+            )
+
+            previous_experiments = [
+                record
+                for record in saved_history
+                if record.get("dataset_fingerprint")
+                == dataset_fingerprint
+            ][-10:]
+
+        proposal = self.research_client.generate_proposal(dataset_summary=dataset_summary,previous_experiments=previous_experiments,)
         target = proposal.assessment.target
         task_type = proposal.assessment.task_type
 
@@ -145,7 +192,34 @@ class EvoMLWorkflow:
             configuration=proposal.configuration,
         )
 
+        experiment_record = {
+            key: value
+            for key, value in experiment_result.items()
+            if key != "pipeline"
+        }
+
+        experiment_record.update(
+            {
+                "dataset_name": Path(file_path).name,
+                "dataset_fingerprint": self._dataset_fingerprint(
+                    dataframe
+                ),
+                "configuration": proposal.configuration.model_dump(
+                    mode="json"
+                ),
+                "experiment_goal": proposal.experiment_goal,
+                "rationale": proposal.rationale,
+                "expected_tradeoffs": proposal.expected_tradeoffs,
+                "next_steps": proposal.next_steps,
+            }
+        )
+
+        experiment_id = self.experiment_tracker.save_experiment(
+            experiment_record
+        )
+
         return {
             **proposal_result,
             "experiment": experiment_result,
+            "experiment_id": experiment_id,
         }

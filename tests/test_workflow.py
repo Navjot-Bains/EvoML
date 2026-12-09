@@ -72,9 +72,7 @@ def test_generate_proposal_uses_dataset_and_research_client(tmp_path):
     assert result["proposal"] is mock_proposal
 
     mock_client.generate_proposal.assert_called_once()
-
     call_arguments = mock_client.generate_proposal.call_args.kwargs
-
     summary = json.loads(call_arguments["dataset_summary"])
 
     assert summary["dataset_overview"]["rows"] == 20
@@ -212,4 +210,133 @@ def test_run_experiment_executes_ai_configuration(tmp_path):
         task_type="classification",
         configuration=proposal.configuration,
     )
+
+
+
+def test_run_experiment_persists_result_and_reuses_history(tmp_path,monkeypatch,):
+    import pandas as pd
+
+    from agent.schemas import (
+        AgentProposal,
+        DatasetAssessment,
+        PipelineConfig,
+    )
+    from agent.workflow import EvoMLWorkflow
+    from experiments.tracker import ExperimentTracker
+
+    dataframe = pd.DataFrame(
+        {
+            "feature_a": list(range(20)),
+            "feature_b": [value % 3 for value in range(20)],
+            "species": ["setosa", "versicolor"] * 10,
+        }
+    )
+
+    csv_path = tmp_path / "sample.csv"
+    dataframe.to_csv(csv_path, index=False)
+
+    proposal = AgentProposal(
+        assessment=DatasetAssessment(
+            task_type="classification",
+            target="species",
+            reasoning="The target contains categorical class labels.",
+            concerns=[],
+        ),
+        configuration=PipelineConfig(
+            estimator="random_forest",
+            n_estimators=100,
+            max_depth=None,
+            min_samples_leaf=1,
+            learning_rate=0.1,
+            max_iter=100,
+            random_state=42,
+        ),
+        experiment_goal="Establish a classification performance baseline.",
+        rationale=(
+            "Random Forest provides a robust starting point "
+            "for this classification dataset."
+        ),
+        expected_tradeoffs=[
+            "Larger forests may increase training time."
+        ],
+        next_steps=[
+            "Compare performance with Extra Trees."
+        ],
+    )
+
+    class FakeResearchClient:
+        def __init__(self):
+            self.previous_histories = []
+
+        def generate_proposal(
+            self,
+            dataset_summary,
+            previous_experiments=None,
+        ):
+            self.previous_histories.append(previous_experiments)
+            return proposal
+
+    def fake_run_baseline(
+        df,
+        target,
+        task_type,
+        configuration,
+    ):
+        return {
+            "created_at": "2026-12-08T12:00:00+00:00",
+            "task_type": task_type,
+            "target": target,
+            "rows": len(df),
+            "features": len(df.columns) - 1,
+            "train_rows": 16,
+            "validation_rows": 4,
+            "random_state": configuration.random_state,
+            "model": "RandomForestClassifier",
+            "metrics": {
+                "accuracy": 0.90,
+                "f1_weighted": 0.90,
+            },
+            "runtime_seconds": 0.5,
+            "pipeline": object(),
+        }
+
+    monkeypatch.setattr(
+        "agent.workflow.run_baseline",
+        fake_run_baseline,
+    )
+
+    research_client = FakeResearchClient()
+
+    tracker = ExperimentTracker(
+        tmp_path / "workflow_experiments.db"
+    )
+
+    workflow = EvoMLWorkflow(
+        research_client=research_client,
+        experiment_tracker=tracker,
+    )
+
+    result = workflow.run_experiment(csv_path)
+
+    assert result["experiment_id"] == 1
+    assert result["experiment"]["metrics"]["accuracy"] == 0.90
+
+    history = tracker.load_history()
+
+    assert len(history) == 1
+    assert history[0]["dataset_name"] == "sample.csv"
+    assert history[0]["metrics"]["accuracy"] == 0.90
+    assert history[0]["configuration"]["estimator"] == "random_forest"
+    assert history[0]["experiment_goal"] == proposal.experiment_goal
+    assert "pipeline" not in history[0]
+
+    # Generate another proposal and verify that the saved result
+    # is supplied to the research agent as previous experiment history.
+    workflow.generate_proposal(csv_path)
+
+    previous_history = research_client.previous_histories[-1]
+
+    assert len(previous_history) == 1
+    assert previous_history[0]["metrics"]["accuracy"] == 0.90
+    assert previous_history[0]["dataset_name"] == "sample.csv"
 

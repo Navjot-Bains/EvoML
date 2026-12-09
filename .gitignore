@@ -7,3 +7,4 @@ __pycache__/
 artifacts/
 experiments/*.jsonl
 .DS_Store
+experiments/*.db
