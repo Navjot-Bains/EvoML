@@ -340,3 +340,145 @@ def test_run_experiment_persists_result_and_reuses_history(tmp_path,monkeypatch,
     assert previous_history[0]["metrics"]["accuracy"] == 0.90
     assert previous_history[0]["dataset_name"] == "sample.csv"
 
+
+
+def test_dataframe_proposal_can_be_approved_saved_and_reused(tmp_path,monkeypatch,):
+    import pytest
+
+    from experiments.tracker import ExperimentTracker
+
+    dataframe = pd.DataFrame(
+        {
+            "age": list(range(40)),
+            "group": ["A", "B"] * 20,
+            "species": ["setosa", "versicolor"] * 20,
+        }
+    )
+
+    proposal = AgentProposal(
+        assessment=DatasetAssessment(
+            task_type="classification",
+            target="species",
+            reasoning=(
+                "The target contains distinct categorical "
+                "classes, making classification appropriate."
+            ),
+            concerns=[],
+        ),
+        configuration=PipelineConfig(
+            estimator="random_forest",
+            n_estimators=100,
+            max_depth=5,
+            min_samples_leaf=2,
+            learning_rate=0.1,
+            max_iter=100,
+            random_state=42,
+        ),
+        experiment_goal="Evaluate a classification model.",
+        rationale=(
+            "Random Forest provides a useful starting point "
+            "for evaluating this dataset."
+        ),
+        expected_tradeoffs=[
+            "A larger forest can increase training time."
+        ],
+        next_steps=[
+            "Compare the result with Extra Trees."
+        ],
+    )
+
+    research_client = Mock()
+    research_client.generate_proposal.return_value = proposal
+
+    tracker = ExperimentTracker(
+        tmp_path / "workflow_experiments.db"
+    )
+
+    workflow = EvoMLWorkflow(
+        research_client=research_client,
+        experiment_tracker=tracker,
+    )
+
+    def fake_run_baseline(
+        df,
+        target,
+        task_type,
+        configuration,
+    ):
+        return {
+            "created_at": "2026-12-09T12:00:00+00:00",
+            "task_type": task_type,
+            "target": target,
+            "rows": len(df),
+            "features": len(df.columns) - 1,
+            "train_rows": 32,
+            "validation_rows": 8,
+            "random_state": configuration.random_state,
+            "model": "RandomForestClassifier",
+            "metrics": {
+                "accuracy": 0.90,
+                "f1_weighted": 0.90,
+            },
+            "runtime_seconds": 0.5,
+            "pipeline": object(),
+        }
+
+    monkeypatch.setattr(
+        "agent.workflow.run_baseline",
+        fake_run_baseline,
+    )
+
+    # Generate the AI proposal without executing the model.
+    proposal_result = workflow.generate_proposal_from_dataframe(
+        dataframe
+    )
+
+    assert proposal_result["proposal"] is proposal
+    assert proposal_result["previous_experiments"] == []
+
+    # A proposal must not be executed against a changed dataset.
+    changed_dataframe = dataframe.copy()
+    changed_dataframe.loc[0, "age"] = 999
+
+    with pytest.raises(ValueError, match="dataset has changed"):
+        workflow.run_proposal(
+            dataframe=changed_dataframe,
+            proposal_result=proposal_result,
+            dataset_name="sample.csv",
+        )
+
+    # Approve and execute the original proposal.
+    result = workflow.run_proposal(
+        dataframe=dataframe,
+        proposal_result=proposal_result,
+        dataset_name="sample.csv",
+    )
+
+    assert result["experiment_id"] == 1
+    assert result["experiment"]["metrics"]["accuracy"] == 0.90
+
+    saved_history = tracker.load_history()
+
+    assert len(saved_history) == 1
+    assert saved_history[0]["experiment_source"] == "ai_agent"
+    assert saved_history[0]["dataset_name"] == "sample.csv"
+    assert saved_history[0]["metrics"]["accuracy"] == 0.90
+    assert saved_history[0]["configuration"]["estimator"] == "random_forest"
+    assert "pipeline" not in saved_history[0]
+
+    # Generate another proposal and verify that the previous
+    # measured result is passed into the research agent.
+    workflow.generate_proposal_from_dataframe(dataframe)
+
+    previous_history = (
+        research_client.generate_proposal.call_args.kwargs[
+            "previous_experiments"
+        ]
+    )
+
+    assert len(previous_history) == 1
+    assert previous_history[0]["metrics"]["accuracy"] == 0.90
+    assert previous_history[0]["dataset_fingerprint"] == (
+        proposal_result["dataset_fingerprint"]
+    )
+
